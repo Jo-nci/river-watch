@@ -277,7 +277,7 @@ async function computeLiveState() {
     const h = history.find(x => x.town.toLowerCase() === row.town.toLowerCase());
     if (!h) throw new Error(`Town "${row.town}" missing from history_summary.json`);
     const url = `https://flood-api.open-meteo.com/v1/flood?latitude=${h.latitude}&longitude=${h.longitude}&daily=river_discharge&forecast_days=3`;
-    const r = await fetch(url);
+const r = await safeFetch(`Open-Meteo ${row.town}`, url);
     const d = await r.json();
     const days = d.daily.time;
     const vals = d.daily.river_discharge;
