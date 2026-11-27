@@ -10,7 +10,7 @@
     .sub { color: #475569; margin-top: 0; }
     .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    input, select, button, textarea { font: inherit; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 6px; }
+    input, select, button { font: inherit; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 6px; }
     button { background: #0f4c81; color: #fff; border: none; cursor: pointer; }
     button.secondary { background: #e2e8f0; color: #0f172a; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -30,7 +30,6 @@
   <h1>River Watch</h1>
   <p class="sub">Decision-support tool for the eight-town flood response team (reads live Sheet, river forecasts &amp; weather warnings on every question).</p>
 
-  <!-- Settings box: key stays in user's browser only -->
   <div class="card">
     <strong>AI Settings</strong> (your key stays in this browser only — never saved to GitHub)
     <div class="row" style="margin-top:8px;">
@@ -48,7 +47,6 @@
     <small id="keyStatus" style="color:#475569;"></small>
   </div>
 
-  <!-- Question box -->
   <div class="card">
     <strong>Ask River Watch</strong>
     <div class="quick">
@@ -66,7 +64,6 @@
     <div id="answerBox" class="answer" style="display:none;"></div>
   </div>
 
-  <!-- Show working -->
   <div class="card">
     <strong>Show Working (Live Data &amp; Rules Calculated Now)</strong>
     <div id="workingMeta" style="font-size:13px; color:#475569; margin-top:4px;">Ask a question to load live figures.</div>
@@ -86,11 +83,8 @@
   <p class="disclaimer"><strong>Notice:</strong> AI can make mistakes; a person makes the final decision. River Watch recommends against the Flood Plan (2026/27) and never dispatches crews automatically.</p>
 
 <script>
-// === 1. PUT YOUR OWN LINKS HERE ===
-const SHEET_ID = "1aAxo-7BwDdr0LtaAddJ3g8nWSFKqz2jP1qm3UBvSEl0/edit?gid=0#gid=0";
-const SHEET_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=0`;
-// Paste your Google Apps Script Web App URL below (or leave as "" to try Met Eireann directly)
-const WARNINGS_PROXY_URL = "https://script.google.com/macros/s/AKfycbyjJ1EtHX3KxGqiS3iGmByrXLuGxHgys8rLfkxBGYQ-KIIazLJq-IB2SK6BQiR9wTDv/exec";
+// === PASTE ONLY YOUR APPS SCRIPT WEB APP URL BELOW ===
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyTaIk_1N_BbPKjexE1RI55E3n-kOkFL-HpEPgvGogCpFM_PfwRokORvuvmrXVrdghp/exec";
 
 const DEFAULT_MODELS = {
   gemini: "gemini-4-hydrogen",
@@ -109,7 +103,6 @@ const COUNTY_FIPS = {
 
 let chatHistory = [];
 
-// Settings box functions (browser localStorage only)
 function loadSettings() {
   const prov = localStorage.getItem("rw_provider") || "gemini";
   document.getElementById("provider").value = prov;
@@ -134,34 +127,17 @@ function forgetKey() {
   document.getElementById("keyStatus").textContent = "Key forgotten from this browser.";
 }
 
-// RFC-4180 CSV parser so commas inside Google Sheet notes work cleanly
-function parseCSV(text) {
-  const rows = [];
-  let row = [], cell = "", inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i], next = text[i + 1];
-    if (inQuotes) {
-      if (ch === '"' && next === '"') { cell += '"'; i++; }
-      else if (ch === '"') { inQuotes = false; }
-      else { cell += ch; }
-    } else {
-      if (ch === '"') inQuotes = true;
-      else if (ch === ',') { row.push(cell.trim()); cell = ""; }
-      else if (ch === '\n' || ch === '\r') {
-        if (ch === '\r' && next === '\n') i++;
-        row.push(cell.trim());
-        if (row.some(c => c !== "")) rows.push(row);
-        row = []; cell = "";
-      } else { cell += ch; }
-    }
+async function safeFetch(label, url) {
+  if (location.protocol === "file:") {
+    throw new Error("You opened a local file (file://). Open your https://...github.io/ link instead.");
   }
-  if (cell.length > 0 || row.length > 0) { row.push(cell.trim()); rows.push(row); }
-  const headers = rows[0].map(h => h.toLowerCase());
-  return rows.slice(1).map(r => {
-    const obj = {};
-    headers.forEach((h, idx) => obj[h] = r[idx] ?? "");
-    return obj;
-  });
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
+  } catch (err) {
+    throw new Error(`[${label}] ${err.message} (${url})`);
+  }
 }
 
 function getTownFips(row) {
@@ -176,8 +152,7 @@ function getTownFips(row) {
 }
 
 async function fetchLiveWarnings() {
-  const directUrl = "https://www.met.ie/Open_Data/json/warning_IRELAND.json";
-  const url = (WARNINGS_PROXY_URL && !WARNINGS_PROXY_URL.includes("PASTE_YOUR")) ? WARNINGS_PROXY_URL : directUrl;
+  const url = `${APPS_SCRIPT_URL}?type=warnings`;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -195,7 +170,7 @@ function assignCrews(townResults, sheetRows) {
     Athlone: ["Athlone", "Carrick-on-Shannon", "Ennis"]
   };
   const mallowRow = sheetRows.find(r => r.town === "Mallow");
-  if (mallowRow && /only|van in repair/i.test(mallowRow.notes)) {
+  if (mallowRow && /only|van in repair/i.test(mallowRow.notes || "")) {
     areas.Mallow = ["Mallow"];
   }
   const activeCrews = Object.keys(areas).filter(c => {
@@ -203,12 +178,10 @@ function assignCrews(townResults, sheetRows) {
     return r && (r.crew_based_here || "").toLowerCase() === "yes";
   });
 
-  // Towns that need a crew: Barriers AND barrier_sets > 0 (Rule 7)
   const needCrew = townResults
     .filter(t => t.finalLevel === "Barriers" && t.barrier_sets > 0)
     .sort((a, b) => (b.pctAboveP99 - a.pctAboveP99) || (b.effectivePeak - a.effectivePeak));
 
-  // Exact search to cover the highest-ranked towns (max 2 per crew)
   let bestScore = -1, bestAssign = {};
   const counts = {};
   activeCrews.forEach(c => counts[c] = 0);
@@ -220,10 +193,8 @@ function assignCrews(townResults, sheetRows) {
     }
     const town = needCrew[idx];
     const weight = Math.pow(2, needCrew.length - idx);
-    let tried = false;
     for (const crew of activeCrews) {
       if (areas[crew].includes(town.town) && counts[crew] < 2) {
-        tried = true;
         counts[crew]++;
         current[town.town] = crew;
         search(idx + 1, current, score + weight);
@@ -231,9 +202,7 @@ function assignCrews(townResults, sheetRows) {
         counts[crew]--;
       }
     }
-    if (!tried || true) {
-      search(idx + 1, current, score);
-    }
+    search(idx + 1, current, score);
   }
   search(0, {}, 0);
 
@@ -248,41 +217,29 @@ function assignCrews(townResults, sheetRows) {
   });
 }
 
-async function safeFetch(label, url) {
-  if (location.protocol === "file:") {
-    throw new Error("You opened a local file (file://). Open your https://...github.io/ link instead.");
-  }
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res;
-  } catch (err) {
-    throw new Error(`[${label}] ${err.message} (${url})`);
-  }
-}
-
 async function computeLiveState() {
+  if (APPS_SCRIPT_URL.includes("PASTE_YOUR")) {
+    throw new Error("Please paste your Apps Script /exec URL into APPS_SCRIPT_URL in index.html.");
+  }
   const fetchedAt = new Date().toISOString();
   const [sheetRes, histRes, warnRes] = await Promise.all([
-    safeFetch("Google Sheet", SHEET_CSV_URL),
+    safeFetch("Google Sheet", `${APPS_SCRIPT_URL}?type=sheet`),
     safeFetch("history_summary.json", "./history_summary.json"),
     fetchLiveWarnings()
   ]);
 
-  const sheetRows = parseCSV(await sheetRes.text());
+  const sheetRows = await sheetRes.json();
   const history = await histRes.json();
-if (!Array.isArray(sheetRows) || !sheetRows.length || !sheetRows[0].town || sheetRows[0].crew_based_here === undefined) {
+
+  if (!Array.isArray(sheetRows) || !sheetRows.length || !sheetRows[0].town || sheetRows[0].crew_based_here === undefined) {
     throw new Error("Tab 1 is not team_sheet. Columns found: " + JSON.stringify(Object.keys(sheetRows[0] || {})));
   }
 
   const forecasts = await Promise.all(sheetRows.map(async row => {
     const h = history.find(x => (x.town || "").toLowerCase() === (row.town || "").toLowerCase());
-  // Fetch live 3-day river forecast for each town in parallel
-  const forecasts = await Promise.all(sheetRows.map(async row => {
-    const h = history.find(x => x.town.toLowerCase() === row.town.toLowerCase());
     if (!h) throw new Error(`Town "${row.town}" missing from history_summary.json`);
     const url = `https://flood-api.open-meteo.com/v1/flood?latitude=${h.latitude}&longitude=${h.longitude}&daily=river_discharge&forecast_days=3`;
-const r = await safeFetch(`Open-Meteo ${row.town}`, url);
+    const r = await safeFetch(`Open-Meteo ${row.town}`, url);
     const d = await r.json();
     const days = d.daily.time;
     const vals = d.daily.river_discharge;
@@ -303,7 +260,6 @@ const r = await safeFetch(`Open-Meteo ${row.town}`, url);
     if (effectivePeak >= h.p99_m3s) baseLevel = "Barriers";
     else if (effectivePeak >= h.p95_m3s) baseLevel = "Standby";
 
-    // Check Met Eireann rain warnings in next 48h
     const fipsList = getTownFips(row);
     const liveTownWarnings = warnRes.warnings.filter(w => {
       const regions = w.regions || [];
@@ -353,7 +309,7 @@ const r = await safeFetch(`Open-Meteo ${row.town}`, url);
 
 function renderWorkingTable(state) {
   document.getElementById("workingMeta").textContent =
-    `Data fetched live at ${state.fetchedAt}. Warnings feed: ${state.warningsFeed.ok ? "Live Met Éireann OK (" + state.warningsFeed.warnings.length + " national warnings)" : "Unavailable from browser (" + state.warningsFeed.error + ") — using warning_override only"}.`;
+    `Data fetched live at ${state.fetchedAt}. Warnings feed: ${state.warningsFeed.ok ? "Live Met Éireann OK (" + state.warningsFeed.warnings.length + " national warnings)" : "Unavailable (" + state.warningsFeed.error + ") — using warning_override only"}.`;
   const tbl = document.getElementById("workingTable");
   tbl.style.display = "table";
   tbl.querySelector("tbody").innerHTML = state.towns.map(t => `
@@ -403,7 +359,6 @@ async function callAI(provider, model, apiKey, systemPrompt, userPrompt) {
     return data.content[0].text;
   }
 
-  // OpenAI or Groq (both use OpenAI-compatible format)
   const endpoint = provider === "groq"
     ? "https://api.groq.com/openai/v1/chat/completions"
     : "https://api.openai.com/v1/chat/completions";
