@@ -251,11 +251,11 @@ function assignCrews(townResults, sheetRows) {
 async function computeLiveState() {
   const fetchedAt = new Date().toISOString();
   const [sheetRes, histRes, warnRes] = await Promise.all([
-    fetch(SHEET_CSV_URL + "&t=" + Date.now()),
+    fetch(SHEET_CSV_URL, { cache: "no-store" }),
     fetch("./history_summary.json"),
     fetchLiveWarnings()
   ]);
-  if (!sheetRes.ok) throw new Error("Could not read your Google Sheet. Check Sheet ID and sharing settings.");
+  if (!sheetRes.ok) throw new Error(`Sheet error HTTP ${sheetRes.status} — check ${SHEET_CSV_URL}`);
   if (!histRes.ok) throw new Error("Could not load history_summary.json from this GitHub folder.");
 
   const sheetRows = parseCSV(await sheetRes.text());
