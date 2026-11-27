@@ -248,15 +248,26 @@ function assignCrews(townResults, sheetRows) {
   });
 }
 
+async function safeFetch(label, url) {
+  if (location.protocol === "file:") {
+    throw new Error("You opened a local file (file://). Open your https://...github.io/ link instead.");
+  }
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
+  } catch (err) {
+    throw new Error(`[${label}] ${err.message} (${url})`);
+  }
+}
+
 async function computeLiveState() {
   const fetchedAt = new Date().toISOString();
   const [sheetRes, histRes, warnRes] = await Promise.all([
-    fetch(SHEET_CSV_URL, { cache: "no-store" }),
-    fetch("./history_summary.json"),
+    safeFetch("Google Sheet", SHEET_CSV_URL),
+    safeFetch("history_summary.json", "./history_summary.json"),
     fetchLiveWarnings()
   ]);
-  if (!sheetRes.ok) throw new Error(`Sheet error HTTP ${sheetRes.status} — check ${SHEET_CSV_URL}`);
-  if (!histRes.ok) throw new Error("Could not load history_summary.json from this GitHub folder.");
 
   const sheetRows = parseCSV(await sheetRes.text());
   const history = await histRes.json();
