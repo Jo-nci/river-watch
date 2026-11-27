@@ -200,7 +200,7 @@ function assignCrews(townResults, sheetRows) {
   }
   const activeCrews = Object.keys(areas).filter(c => {
     const r = sheetRows.find(x => x.town === c);
-    return r && r.crew_based_here.toLowerCase() === "yes";
+    return r && (r.crew_based_here || "").toLowerCase() === "yes";
   });
 
   // Towns that need a crew: Barriers AND barrier_sets > 0 (Rule 7)
@@ -271,7 +271,12 @@ async function computeLiveState() {
 
   const sheetRows = parseCSV(await sheetRes.text());
   const history = await histRes.json();
+if (!Array.isArray(sheetRows) || !sheetRows.length || !sheetRows[0].town || sheetRows[0].crew_based_here === undefined) {
+    throw new Error("Tab 1 is not team_sheet. Columns found: " + JSON.stringify(Object.keys(sheetRows[0] || {})));
+  }
 
+  const forecasts = await Promise.all(sheetRows.map(async row => {
+    const h = history.find(x => (x.town || "").toLowerCase() === (row.town || "").toLowerCase());
   // Fetch live 3-day river forecast for each town in parallel
   const forecasts = await Promise.all(sheetRows.map(async row => {
     const h = history.find(x => x.town.toLowerCase() === row.town.toLowerCase());
